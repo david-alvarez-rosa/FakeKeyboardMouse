@@ -1,97 +1,73 @@
 * Fake Keyboard Mouse
 
-Build a fake keyboard and mouse from scratch with an RP2040
+Build a fake keyboard and mouse from scratch with an RP2040 or CH552
 microcontroller.  Program any key input or mouse gesture.
 
 | *Mouse Jiggler*      | *Automated Keyboard*    |
 |----------------------+-------------------------|
 | [[./img/mouse-demo.gif]] | [[./img/keyboard-demo.gif]] |
 
-Start or stop them by pressing the =BOOTSEL= button.
+The automation starts when plugged in.  Press the button to pause or
+resume it; hold it for two seconds to enter the bootloader.
 
 ** Hardware
-I purchased the following RP2040-based board from AliExpress: MINI USB
-RP2040 Development Board Module, Dual Core, 4MB.
 
-[[file:./img/invoice.png]]
+| *Board*                      | *Chip* | *Firmware*    | *Button*  |
+|------------------------------+--------+---------------+-----------|
+| [[file:./img/invoice.png][AliExpress RP2040 mini board]] | RP2040 | =*.uf2=       | =BOOTSEL= |
+| [[file:./hardware/rp2040-usb-a][Custom USB-A stick]]           | RP2040 | =*_stick.uf2= | on-board  |
+| [[file:./hardware/ch552-usb-c][Custom USB-C board]]           | CH552G | =*.bin=       | on-board  |
+
+The custom boards are KiCad projects; fabrication files are in each
+=fab= directory.
 
 ** How to Use
-While holding down the =BOOTSEL= button, connect the board to your
-computer.  It will appear as a USB mass storage device.  Use =lsblk= to
-identify the device name, then create a mount directory and mount the
-device:
+
+Download a firmware from the [[https://github.com/david-alvarez-rosa/FakeKeyboardMouse/releases][releases]] page: =fake_keyboard=,
+=fake_mouse= or =fake_keyboard_mouse=.
+
+*RP2040*: hold =BOOTSEL= while plugging the board in; it mounts as a
+USB drive.  Copy the firmware to it:
 #+begin_src sh
-  $ lsblk
-  $ sudo mkdir /mnt/micro
-  $ sudo mount /dev/sda1 /mnt/micro
+  $ sudo mount /dev/sda1 /mnt  # check the device with lsblk
+  $ cp fake_keyboard.uf2 /mnt
 #+end_src
 
-Download the latest =.uf2= firmware from the [[https://github.com/david-alvarez-rosa/FakeKeyboardMouse/releases][releases]] page.  Copy your
-chosen binary to the board.  Available options are =fake_keyboard=
-(keyboard emulator), =fake_mouse= (mouse emulator), and
-=fake_keyboard_mouse= (emulates both). For example:
+*CH552*: install [[https://github.com/MarsTechHAN/ch552tool][ch55xtool]] and allow non-root access once:
 #+begin_src sh
-  $ cp fake_keyboard.uf2 /mnt/micro
+  $ pipx install ch55xtool
+  $ echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="4348", ATTR{idProduct}=="55e0", MODE="0666", ATTR{power/control}="on"' \
+      | sudo tee /etc/udev/rules.d/50-ch55x.rules
 #+end_src
 
-After copying, the board will automatically reboot and appear as a
-keyboard and/or mouse device.  To start automation, press the =BOOTSEL=
-button.  Press the button again to stop the automation.
+Enter the bootloader (new boards start there) and flash:
+#+begin_src sh
+  $ ch55xtool -f fake_mouse.bin -r
+#+end_src
 
 ** How to Build
-First, install the required dependencies:
-- =arm-none-eabi-gcc= :: ARM cross-compiler for building code targeting
-  ARM microcontrollers.
-- =arm-none-eabi-newlib= :: C standard library for ARM embedded systems.
+
 #+begin_src sh
-  $ sudo pacman -S arm-none-eabi-gcc arm-none-eabi-newlib  # Arch Linux
-  $ sudo apt-get install gcc-arm-none-eabi libnewlib-arm-none-eabi  # Debian-based
+  $ sudo pacman -S arm-none-eabi-gcc arm-none-eabi-newlib sdcc  # Arch
+  $ sudo apt-get install gcc-arm-none-eabi libnewlib-arm-none-eabi sdcc  # Debian
+  $ git submodule update --init --recursive  # pico-sdk and picotool
+
+  $ PICO_SDK_PATH=./lib/pico-sdk cmake -S firmware/rp2040 -B build/rp2040 -G Ninja
+  $ cmake --build build/rp2040  # add -DFKM_STICK=ON above for the USB-A stick (*_stick.uf2)
+
+  $ cmake -S firmware/ch552 -B build/ch552 -G Ninja
+  $ cmake --build build/ch552
 #+end_src
 
-Engage the Pico SDK and picotool submodules:
-- =pico-sdk= :: provides the official Raspberry Pi Pico development
-  libraries and tools.
-- =picotool= :: is a command-line utility for interacting with the Pico
-  board (e.g., uploading firmware or inspecting device details).
-#+begin_src sh
-  $ git submodule update --init --recursive
-#+end_src
-
-Build normally with CMake pointing =PICO_SDK_PATH= env variable to
-=pico-sdk= path.
-#+begin_src sh
-  $ PICO_SDK_PATH=./lib/pico-sdk cmake -B build -G Ninja
-  $ cmake --build build
-#+end_src
-
-While holding down the =BOOTSEL= button, connect the board to your
-computer.  It will appear as a USB mass storage device.  Use =lsblk= to
-identify the device name, create a mount directory, and mount the
-device.
-#+begin_src sh
-  $ lsblk
-  $ sudo mkdir /mnt/micro
-  $ sudo mount /dev/sda1 /mnt/micro
-#+end_src
-
-Copy one of the generated =.uf2= files to the board:
-- =fake_keyboard=: emulates a keyboard
-- =fake_mouse=: emulates a mouse
-- =fake_keyboard_mouse=: emulates both
-#+begin_src sh
-  $ cp ./build/fake_keyboard.uf2 /mnt/micro
-#+end_src
-
-The board will automatically restart and appear as a keyboard/mouse
-device.  To begin the automation, simply press the =BOOTSEL= button.  To
-stop press =BOOTSEL= again.
+To change the typed text, USB name or timing, edit
+=firmware/common/fkm_config.h=.
 
 ** How to Debug
-The following =Hello, World!= example is a great way to get started and
-verify that your board is functioning properly.
+
+A minimal RP2040 =Hello, World!= over USB serial.
+
 #+begin_src cpp
   #include <stdio.h>
-
   #include "pico/stdlib.h"
 
   auto main() -> int {
@@ -103,50 +79,25 @@ verify that your board is functioning properly.
   }
 #+end_src
 
-Which can be compiled using CMake with the following =CMakeLists.txt= file.
+with CMake
+
 #+begin_src cmake
   cmake_minimum_required(VERSION 3.13)
-
   include(./lib/pico-sdk/pico_sdk_init.cmake)
   project(HelloWorld C CXX ASM)
-
-  set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
   pico_sdk_init()
 
   add_executable(hello_world main.cpp)
   pico_enable_stdio_usb(hello_world 1)
-  pico_enable_stdio_uart(hello_world 0)
   target_link_libraries(hello_world pico_stdlib)
   pico_add_extra_outputs(hello_world)
 #+end_src
 
-Build normally.
-#+begin_src sh
-  $ PICO_SDK_PATH=./lib/pico-sdk cmake -B build -G Ninja
-  $ cmake --build build
-#+end_src
-
-Connect the board to your computer while holding down the =BOOTSEL=
-button; this will make it appear as a USB mass storage device.  Use
-=lsblk= to check the device name, mount it, and copy the generated
-=.uf2= file to the board.
-#+begin_src sh
-  $ lsblk
-  $ sudo mount /dev/sda1 /mnt/micro
-  $ cp ./build/hello_world.uf2 /mnt/micro
-#+end_src
-
-The board will restart automatically.  After a short wait, identify the
-serial TTY device and connect to it with:
-#+begin_src sh
-  $ screen /dev/ttyACM0
-#+end_src
-
-You should see "Hello, world!" printing on the screen.
+Build and flash as above, then =screen /dev/ttyACM0=.
 
 ** Specifications
-The only specs the manufacturer provided are these images :P
+
+Manufacturer specs of the AliExpress board.
 
 | [[file:./img/spec-1.jpg]] | [[file:./img/spec-2.jpg]] | [[file:./img/spec-3.jpg]] |
 | [[file:./img/spec-4.jpg]] | [[file:./img/spec-5.jpg]] | [[file:./img/spec-6.jpg]] |
@@ -154,4 +105,9 @@ The only specs the manufacturer provided are these images :P
 [[file:./img/spec-7.jpg]]
 
 ** Contributions
+
 Suggestions or improvements? Raise a pull request!
+
+#+html: <br />
+
+With :heart: by [[https://david.alvarezrosa.com][David Álvarez Rosa]].

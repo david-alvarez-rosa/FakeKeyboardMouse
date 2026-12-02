@@ -2,28 +2,40 @@ name: build
 
 on: [push, pull_request]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
+      with:
+        submodules: recursive
 
-    - name: Update platform
-      run: sudo apt-get update
+    - name: Install toolchains
+      run: sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi ninja-build sdcc
 
-    - name: Install ARM toolchain
-      run: sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi git cmake ninja-build
-
-    - name: Engage pico-sdk and picotools submodules
-      run: git submodule update --init --recursive
-
-    - name: Build firmware
+    - name: Build RP2040 firmware
       env:
         PICO_SDK_PATH: ${{ github.workspace }}/lib/pico-sdk
-      run: cmake -B build -G Ninja && cmake --build build
+      run: |
+        cmake -S firmware/rp2040 -B build/rp2040 -G Ninja && cmake --build build/rp2040
+        cmake -S firmware/rp2040 -B build/rp2040-stick -G Ninja -DFKM_STICK=ON && cmake --build build/rp2040-stick
 
-    - name: Upload UF2 Artifacts
-      uses: actions/upload-artifact@v4
+    - name: Build CH552 firmware
+      run: cmake -S firmware/ch552 -B build/ch552 -G Ninja && cmake --build build/ch552
+
+    - uses: actions/upload-artifact@v4
       with:
-        name: uf2-artifacts
-        path: build/*.uf2
+        name: firmware
+        path: |
+          build/rp2040*/*.uf2
+          build/ch552/*.bin
+
+    - if: startsWith(github.ref, 'refs/tags/v')
+      uses: softprops/action-gh-release@v2
+      with:
+        files: |
+          build/rp2040*/*.uf2
+          build/ch552/*.bin

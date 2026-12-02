@@ -28,24 +28,8 @@
 #include "bsp/board_api.h"
 #include "tusb.h"
 
-/* A combination of interfaces must have a unique product id, since PC will save
- * device driver after the first plug. Same VID/PID with different interface e.g
- * MSC (first), then CDC (later) will possibly cause system error on PC.
- *
- * Auto ProductID layout's Bitmap:
- *   [MSB]         HID | MSC | CDC          [LSB]
- */
-#define _PID_MAP(itf, n) ((CFG_TUD_##itf) << (n))
-#define USB_PID                                                      \
-  (0x4000 | _PID_MAP(CDC, 0) | _PID_MAP(MSC, 1) | _PID_MAP(HID, 2) | \
-   _PID_MAP(MIDI, 3) | _PID_MAP(VENDOR, 4))
-
-#define USB_VID 0xCafe
 #define USB_BCD 0x0200
 
-//--------------------------------------------------------------------+
-// Device Descriptors
-//--------------------------------------------------------------------+
 tusb_desc_device_t const desc_device = {
     .bLength = sizeof(tusb_desc_device_t),
     .bDescriptorType = TUSB_DESC_DEVICE,
@@ -55,8 +39,8 @@ tusb_desc_device_t const desc_device = {
     .bDeviceProtocol = 0x00,
     .bMaxPacketSize0 = CFG_TUD_ENDPOINT0_SIZE,
 
-    .idVendor = USB_VID,
-    .idProduct = USB_PID,
+    .idVendor = FKM_USB_VID,
+    .idProduct = FKM_USB_PID,
     .bcdDevice = 0x0100,
 
     .iManufacturer = 0x01,
@@ -65,15 +49,9 @@ tusb_desc_device_t const desc_device = {
 
     .bNumConfigurations = 0x01};
 
-// Invoked when received GET DEVICE DESCRIPTOR
-// Application return pointer to descriptor
 uint8_t const* tud_descriptor_device_cb(void) {
   return (uint8_t const*)&desc_device;
 }
-
-//--------------------------------------------------------------------+
-// HID Report Descriptor
-//--------------------------------------------------------------------+
 
 uint8_t const desc_hid_report[] = {
     TUD_HID_REPORT_DESC_KEYBOARD(
@@ -81,17 +59,10 @@ uint8_t const desc_hid_report[] = {
     TUD_HID_REPORT_DESC_MOUSE(
         HID_REPORT_ID(static_cast<uint>(ReportId::REPORT_ID_MOUSE)))};
 
-// Invoked when received GET HID REPORT DESCRIPTOR
-// Application return pointer to descriptor
-// Descriptor contents must exist long enough for transfer to complete
 uint8_t const* tud_hid_descriptor_report_cb(uint8_t instance) {
   (void)instance;
   return desc_hid_report;
 }
-
-//--------------------------------------------------------------------+
-// Configuration Descriptor
-//--------------------------------------------------------------------+
 
 enum { ITF_NUM_HID, ITF_NUM_TOTAL };
 
@@ -112,14 +83,8 @@ uint8_t const desc_configuration[] = {
                        CFG_TUD_HID_EP_BUFSIZE, 5)};
 
 #if TUD_OPT_HIGH_SPEED
-// Per USB specs: high speed capable device must report device_qualifier and
-// other_speed_configuration
-
-// other speed configuration
 uint8_t desc_other_speed_config[CONFIG_TOTAL_LEN];
 
-// device qualifier is mostly similar to device descriptor since we don't change
-// configuration based on speed
 tusb_desc_device_qualifier_t const desc_device_qualifier = {
     .bLength = sizeof(tusb_desc_device_qualifier_t),
     .bDescriptorType = TUSB_DESC_DEVICE_QUALIFIER,
@@ -133,48 +98,27 @@ tusb_desc_device_qualifier_t const desc_device_qualifier = {
     .bNumConfigurations = 0x01,
     .bReserved = 0x00};
 
-// Invoked when received GET DEVICE QUALIFIER DESCRIPTOR request
-// Application return pointer to descriptor, whose contents must exist long
-// enough for transfer to complete. device_qualifier descriptor describes
-// information about a high-speed capable device that would change if the device
-// were operating at the other speed. If not highspeed capable stall this
-// request.
 uint8_t const* tud_descriptor_device_qualifier_cb(void) {
   return (uint8_t const*)&desc_device_qualifier;
 }
 
-// Invoked when received GET OTHER SEED CONFIGURATION DESCRIPTOR request
-// Application return pointer to descriptor, whose contents must exist long
-// enough for transfer to complete Configuration descriptor in the other speed
-// e.g if high speed then this is for full speed and vice versa
 uint8_t const* tud_descriptor_other_speed_configuration_cb(uint8_t index) {
-  (void)index;  // for multiple configurations
+  (void)index;
 
-  // other speed config is basically configuration with type = OHER_SPEED_CONFIG
   memcpy(desc_other_speed_config, desc_configuration, CONFIG_TOTAL_LEN);
   desc_other_speed_config[1] = TUSB_DESC_OTHER_SPEED_CONFIG;
 
-  // this example use the same configuration for both high and full speed mode
   return desc_other_speed_config;
 }
 
-#endif  // highspeed
+#endif
 
-// Invoked when received GET CONFIGURATION DESCRIPTOR
-// Application return pointer to descriptor
-// Descriptor contents must exist long enough for transfer to complete
 uint8_t const* tud_descriptor_configuration_cb(uint8_t index) {
-  (void)index;  // for multiple configurations
+  (void)index;
 
-  // This example use the same configuration for both high and full speed mode
   return desc_configuration;
 }
 
-//--------------------------------------------------------------------+
-// String Descriptors
-//--------------------------------------------------------------------+
-
-// String Descriptor Index
 enum {
   STRID_LANGID = 0,
   STRID_MANUFACTURER,
@@ -182,19 +126,15 @@ enum {
   STRID_SERIAL,
 };
 
-// array of pointer to string descriptors
 char const* string_desc_arr[] = {
     (const char[]){0x09, 0x04},  // 0: is supported language is English (0x0409)
-    "Dell",                      // 1: Manufacturer
-    "Dell Wired Mouse",          // 2: Product
+    FKM_MANUFACTURER,            // 1: Manufacturer
+    FKM_PRODUCT,                 // 2: Product
     NULL,                        // 3: Serials will use unique ID if possible
 };
 
 static uint16_t _desc_str[32 + 1];
 
-// Invoked when received GET STRING DESCRIPTOR request
-// Application return pointer to descriptor, whose contents must exist long
-// enough for transfer to complete
 uint16_t const* tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
   (void)langid;
   size_t chr_count;
@@ -210,28 +150,22 @@ uint16_t const* tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
       break;
 
     default:
-      // Note: the 0xEE index string is a Microsoft OS 1.0 Descriptors.
-      // https://docs.microsoft.com/en-us/windows-hardware/drivers/usbcon/microsoft-defined-usb-descriptors
-
       if (!(index < sizeof(string_desc_arr) / sizeof(string_desc_arr[0])))
         return NULL;
 
       const char* str = string_desc_arr[index];
 
-      // Cap at max char
       chr_count = strlen(str);
       size_t const max_count =
           sizeof(_desc_str) / sizeof(_desc_str[0]) - 1;  // -1 for string type
       if (chr_count > max_count) chr_count = max_count;
 
-      // Convert ASCII string into UTF-16
       for (size_t i = 0; i < chr_count; i++) {
         _desc_str[1 + i] = str[i];
       }
       break;
   }
 
-  // first byte is length (including header), second byte is string type
   _desc_str[0] = (uint16_t)((TUSB_DESC_STRING << 8) | (2 * chr_count + 2));
 
   return _desc_str;

@@ -27,9 +27,11 @@
 
 #include <cstdint>
 
+#include "fkm_config.h"
+
 enum class ReportId : uint8_t {
-  REPORT_ID_KEYBOARD = 1,
-  REPORT_ID_MOUSE,
+  REPORT_ID_KEYBOARD = FKM_REPORT_ID_KEYBOARD,
+  REPORT_ID_MOUSE = FKM_REPORT_ID_MOUSE,
   REPORT_ID_CONSUMER_CONTROL,
   REPORT_ID_GAMEPAD,
   REPORT_ID_COUNT
