@@ -21,6 +21,10 @@ resume it; hold it for two seconds to enter the bootloader.
 The custom boards are KiCad projects; fabrication files are in each
 =fab= directory.
 
+| *USB-A stick (front)*       | *USB-A stick (back)*       | *USB-C board*              |
+|-----------------------------+----------------------------+----------------------------|
+| [[file:./img/rp2040-front.jpg]] | [[file:./img/rp2040-back.jpg]] | [[file:./img/ch552-photo.jpg]] |
+
 ** How to Use
 
 Download a firmware from the [[https://github.com/david-alvarez-rosa/FakeKeyboardMouse/releases][releases]] page: =fake_keyboard=,
